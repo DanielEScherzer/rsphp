@@ -6,8 +6,8 @@ use php_ast::ast::{BuiltinType, NameKind, UnaryPrefixOp, Visibility};
 use php_ast::owned::{
     Attribute, ClassConstDecl, ClassDecl, ClassMemberKind, Comment, EnumCase, EnumDecl,
     EnumMemberKind, Expr, ExprKind, FunctionDecl, Ident, InterfaceDecl, MethodDecl, Name,
-    NamespaceBody, NamespaceDecl, Param, PropertyDecl, Stmt, StmtKind, TypeHint, TypeHintKind,
-    UnaryPrefixExpr,
+    NamespaceBody, NamespaceDecl, Param, PropertyDecl, Stmt, StmtKind, TraitDecl, TypeHint,
+    TypeHintKind, UnaryPrefixExpr,
 };
 use php_ast::span::Span;
 use regex::Regex;
@@ -15,8 +15,8 @@ use std::assert_matches;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
-/// Wrapper around `EnumDecl`, `ClassDecl`, or `InterfaceDecl` to present a
-/// common interface for class-like declarations.
+/// Wrapper around `EnumDecl`, `ClassDecl`, `InterfaceDecl`, or `TraitDecl` to
+/// present a common interface for class-like declarations.
 #[derive(Debug)]
 enum ClassLikeType {
     /// A PHP enum declaration.
@@ -25,9 +25,12 @@ enum ClassLikeType {
     Class(ClassDecl),
     /// A PHP interface declaration.
     Interface(InterfaceDecl),
+    /// A PHP trait declaration.
+    PhpTrait(TraitDecl),
 }
-/// Wrapper around `EnumCase`, `PropertyDecl`, `MethodDecl`, or `ClassConstDecl`
-/// to present a common interface for class-member declarations.
+/// Wrapper around `EnumCase`, `PropertyDecl`, `MethodDecl`, `ClassConstDecl`,
+/// or the name from a `TraitUseDecl` to present a common interface for
+/// class-member declarations.
 enum ClassLikeMember {
     /// An enum case.
     EnumCase(EnumCase),
@@ -37,6 +40,11 @@ enum ClassLikeMember {
     Method(MethodDecl),
     /// A class, interface or enum constant.
     ClassConst(ClassConstDecl),
+    /// Usage of a trait.
+    ///
+    /// Since PHP's support for traits on internal classes in PHP 8.6 does not
+    /// include any trait adaptations, only the names are needed.
+    TraitUse(Box<[Name]>),
 }
 impl TryFrom<ClassMemberKind> for ClassLikeMember {
     type Error = String;
@@ -48,8 +56,11 @@ impl TryFrom<ClassMemberKind> for ClassLikeMember {
             ClassMemberKind::ClassConst(class_const) => {
                 Ok(ClassLikeMember::ClassConst(class_const))
             }
+            ClassMemberKind::TraitUse(tud) if tud.adaptations.is_empty() => {
+                Ok(ClassLikeMember::TraitUse(tud.traits))
+            }
             ClassMemberKind::TraitUse(_) => {
-                Err("PHP does not support traits on internal classes".to_owned())
+                Err("PHP does not support trait adaptations on internal classes".to_owned())
             }
             _ => Err(format!(
                 "ClassMemberKind is non-exhaustive, unhandled: {orig:?}"
@@ -65,8 +76,11 @@ impl TryFrom<EnumMemberKind> for ClassLikeMember {
             EnumMemberKind::Case(case) => Ok(ClassLikeMember::EnumCase(case)),
             EnumMemberKind::Method(method) => Ok(ClassLikeMember::Method(method)),
             EnumMemberKind::ClassConst(class_const) => Ok(ClassLikeMember::ClassConst(class_const)),
+            EnumMemberKind::TraitUse(tud) if tud.adaptations.is_empty() => {
+                Ok(ClassLikeMember::TraitUse(tud.traits))
+            }
             EnumMemberKind::TraitUse(_) => {
-                Err("PHP does not support traits on internal classes".to_owned())
+                Err("PHP does not support trait adaptations on internal classes".to_owned())
             }
             _ => Err(format!(
                 "EnumMemberKind is non-exhaustive, unhandled: {orig:?}"
@@ -76,45 +90,45 @@ impl TryFrom<EnumMemberKind> for ClassLikeMember {
 }
 
 impl ClassLikeType {
-    /// Name of the class/interface/enum.
+    /// Name of the class/interface/enum/trait.
     fn name(&self) -> &str {
         let ident: &Ident = match self {
             ClassLikeType::PhpEnum(php_enum) => &php_enum.name,
             ClassLikeType::Interface(interface) => &interface.name,
             ClassLikeType::Class(class) => class.name.as_ref().expect("Not an anonymous class"),
+            ClassLikeType::PhpTrait(php_trait) => &php_trait.name,
         };
         ident.as_str().expect("Valid name")
     }
-    /// Body of the class/interface/enum.
+    /// Body of the class/interface/trait/enum/trait.
     fn body_members(&self) -> Vec<ClassLikeMember> {
-        match self {
-            ClassLikeType::PhpEnum(php_enum) => php_enum
-                .body
-                .members
-                .clone()
-                .into_iter()
-                .map(|member| member.kind.try_into().expect("Valid enum member"))
-                .collect(),
-            ClassLikeType::Interface(interface) => interface
-                .body
-                .members
-                .clone()
-                .into_iter()
-                .map(|member| member.kind.try_into().expect("Valid interface member"))
-                .collect(),
-            ClassLikeType::Class(class) => class
-                .body
-                .members
-                .clone()
-                .into_iter()
-                .map(|member| member.kind.try_into().expect("Valid class member"))
-                .collect(),
-        }
+        let class_body = match self {
+            // EnumBody is different from the rest, which are ClassBody
+            ClassLikeType::PhpEnum(php_enum) => {
+                return php_enum
+                    .body
+                    .members
+                    .clone()
+                    .into_iter()
+                    .map(|member| member.kind.try_into().expect("Valid enum member"))
+                    .collect();
+            }
+            ClassLikeType::PhpTrait(php_trait) => &php_trait.body,
+            ClassLikeType::Interface(interface) => &interface.body,
+            ClassLikeType::Class(class) => &class.body,
+        };
+        class_body
+            .members
+            .clone()
+            .into_iter()
+            .map(|member| member.kind.try_into().expect("Valid class-like member"))
+            .collect()
     }
-    /// Attributes on the overall class/interface/enum.
+    /// Attributes on the overall class/interface/enum/trait.
     fn attributes(&self) -> &[Attribute] {
         match self {
             ClassLikeType::PhpEnum(php_enum) => &php_enum.attributes,
+            ClassLikeType::PhpTrait(php_trait) => &php_trait.attributes,
             ClassLikeType::Interface(interface) => &interface.attributes,
             ClassLikeType::Class(class) => &class.attributes,
         }
@@ -150,6 +164,7 @@ impl ClassLikeType {
             ClassLikeType::PhpEnum(php_enum) => &php_enum.implements,
             ClassLikeType::Interface(interface) => &interface.extends,
             ClassLikeType::Class(class) => &class.implements,
+            ClassLikeType::PhpTrait(_) => return vec![],
         };
         interface_names
             .iter()
@@ -180,13 +195,33 @@ impl ClassLikeType {
             )
         }
     }
-    /// Code snippet to register this class/interface/enum, where the class has
-    /// the given number of methods, is in the given namespace, and the overall
-    /// program where the class is declared is passed to allow fetching
-    /// unprocessed details.
+    /// Code snippet to apply any traits.
+    fn traits_applied_code(traits: &[String], scope: &mut ImportsUsed) -> String {
+        if traits.is_empty() {
+            return String::new();
+        }
+        scope.add_import("rsphp_sys", "zend_class_use_internal_traits");
+        format!(
+            "\n{space}unsafe {{\
+            \n{space}{space}zend_class_use_internal_traits(\
+            \n{space}{space}{space}class_entry,\
+            \n{space}{space}{space}{count},\
+            \n{space}{space}{space}{trait_names},\
+            \n{space}{space})\
+            \n{space}}};",
+            count = traits.len(),
+            trait_names = traits.join(",\n            "),
+            space = "    "
+        )
+    }
+    /// Code snippet to register this class/interface/enum/trait, where the class
+    /// has the given traits and number of methods, is in the given namespace,
+    /// and the overall program where the class is declared is passed to allow
+    /// fetching unprocessed details.
     #[expect(clippy::too_many_lines, reason = "Complicated function")]
     fn init_and_register_code(
         &self,
+        traits: &[String],
         scope: &mut ImportsUsed,
         namespace: Option<&String>,
         method_count: usize,
@@ -251,6 +286,20 @@ impl ClassLikeType {
                     space = "    ",
                 )
             }
+            ClassLikeType::PhpTrait(_) => {
+                format!(
+                    "\n{space}let mut ce: zend_class_entry = unsafe {{ std::mem::zeroed() }};\
+                    \n{space}{init_macro}\
+                    \n{space}let class_entry: *mut zend_class_entry = unsafe {{\
+                    \n{space}{space}rsphp_sys::zend_register_internal_class_with_flags(\
+                    \n{space}{space}{space}std::ptr::from_mut::<zend_class_entry>(&mut ce),\
+                    \n{space}{space}{space}std::ptr::null_mut(),\
+                    \n{space}{space}{space}rsphp_sys::ZEND_ACC_TRAIT,\
+                    \n{space}{space})\
+                    \n{space}}};",
+                    space = "    ",
+                )
+            }
             ClassLikeType::PhpEnum(php_enum) => {
                 let method_param = if method_count == 0 {
                     "std::ptr::null_mut()"
@@ -293,13 +342,16 @@ impl ClassLikeType {
                 space = "    ",
             ),
         };
-        Ok(result + &self.interfaces_applied_code(scope))
+        Ok(result
+            + &self.interfaces_applied_code(scope)
+            + &Self::traits_applied_code(traits, scope))
     }
-    /// The kind of class-like-type this is, one of "enum", "interface", or
-    /// "class".
+    /// The kind of class-like-type this is, one of "enum", "trait", "interface",
+    /// or "class".
     fn kind(&self) -> &'static str {
         match self {
             ClassLikeType::PhpEnum(_) => "enum",
+            ClassLikeType::PhpTrait(_) => "trait",
             ClassLikeType::Interface(_) => "interface",
             ClassLikeType::Class(_) => "class",
         }
@@ -367,6 +419,12 @@ impl ArgInfoBuilder<'_> {
                 StmtKind::Class(class) => {
                     let old_scope = std::mem::take(&mut self.scope);
                     let result = self.class_like(&ClassLikeType::Class(*class.clone()));
+                    self.scope = old_scope;
+                    result?;
+                }
+                StmtKind::Trait(php_trait) => {
+                    let old_scope = std::mem::take(&mut self.scope);
+                    let result = self.class_like(&ClassLikeType::PhpTrait(*php_trait.clone()));
                     self.scope = old_scope;
                     result?;
                 }
@@ -839,7 +897,7 @@ impl ArgInfoBuilder<'_> {
         Ok(format!("\n{}", parts.join("\n")))
     }
 
-    /// Generate code for a class, enum, or interface declaration.
+    /// Generate code for a class, enum, trait, or interface declaration.
     fn class_like(&mut self, wrapped: &ClassLikeType) -> Result<(), String> {
         let class_name = wrapped.name();
         let mut properties = vec![];
@@ -860,6 +918,7 @@ impl ArgInfoBuilder<'_> {
                 _ => Err(format!("Unhandled enum backing type for enum {wrapped:#?}")),
             })
             .transpose()?;
+        let mut trait_names = vec![];
         for member in wrapped.body_members() {
             match member {
                 ClassLikeMember::Method(method) => {
@@ -899,6 +958,11 @@ impl ArgInfoBuilder<'_> {
                 ClassLikeMember::EnumCase(enum_case) => {
                     enum_cases.push(self.build_case(&enum_case, enum_backing.as_ref())?);
                 }
+                ClassLikeMember::TraitUse(names) => {
+                    for name in names {
+                        trait_names.push(ClassLikeType::make_ce_variable_name(&name));
+                    }
+                }
             }
         }
 
@@ -936,6 +1000,9 @@ impl ArgInfoBuilder<'_> {
         for interface in &interface_ptrs {
             registration_params.push(format!("{interface}: *mut zend_class_entry"));
         }
+        for trait_name in &trait_names {
+            registration_params.push(format!("{trait_name}: *mut zend_class_entry"));
+        }
         if !method_verifications.is_empty() {
             self.scope.add_import("rsphp_sys", "zend_function_entry");
             registration_params.push("methods: &[zend_function_entry]".to_owned());
@@ -968,6 +1035,7 @@ impl ArgInfoBuilder<'_> {
             methods_param = registration_params.join(", "),
             module_parts = module_parts.join("\n"),
             init_and_register_code = wrapped.init_and_register_code(
+                &trait_names,
                 &mut self.scope,
                 self.namespace.as_ref(),
                 method_verifications.len(),
@@ -1301,7 +1369,7 @@ impl ArgInfoBuilder<'_> {
         ))
     }
 
-    /// Generate code for registering an attribute for the overall class/interface/enum.
+    /// Generate code for registering an attribute for the overall class/interface/trait/enum.
     fn class_attribute(&mut self, attrib: &Attribute) -> Result<String, String> {
         let attrib_name = attrib
             .name

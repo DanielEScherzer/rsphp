@@ -66,6 +66,7 @@
 /// | `Z_PARAM_ARRAY_HT_OR_LONG_OR_NULL` | `HashTable *`, `zend_long` |
 /// | `Z_PARAM_ARRAY_HT_OR_STR` | `HashTable *`, `zend_string *` |
 /// | `Z_PARAM_ARRAY_HT_OR_STR_OR_NULL` | `HashTable *`, `zend_string *` |
+/// | `Z_PARAM_ENUM` | `int`, `zend_class_entry *` |
 /// | `Z_PARAM_FUNC_NO_TRAMPOLINE_FREE` | `zend_fcall_info`, `zend_fcall_info_cache` |
 /// | `Z_PARAM_FUNC_NO_TRAMPOLINE_FREE_OR_NULL` | `zend_fcall_info`, `zend_fcall_info_cache` |
 /// | `Z_PARAM_FUNC_OR_NULL_WITH_ZVAL` | `zend_fcall_info`, `zend_fcall_info_cache`, `zval *` |
@@ -89,6 +90,8 @@
 /// | `Z_PARAM_STR_OR_LONG_OR_NULL` | `zend_string *`, `zend_long`, `bool` |
 /// | `Z_PARAM_VARIADIC_WITH_NAMED` | `zval *`, `uint_32`, `HashTable *` |
 ///
+/// Note that `Z_PARAM_ENUM` was introduced in PHP 8.6.
+///
 /// ## Workarounds
 ///
 /// For the C macros used for [`rsphp_sys::zend_object`] pointers, some have
@@ -105,6 +108,10 @@
 /// For these, it is suggested to use the `Z_PARAM_OBJECT*` variants, and then
 /// manually extract the `zend_object` pointer with [`rsphp_macros_c::Z_OBJ_P`]
 /// if applicable.
+///
+/// In PHP 8.6, `Z_PARAM_ENUM` can be recreated using the above workaround to
+/// replace `Z_PARAM_OBJ_OF_CLASS` with `Z_PARAM_OBJECT_OF_CLASS`, and then
+/// using a manual call to `zend_enum_fetch_case_id()`.
 ///
 /// For other unsupported ZPP macros, use `Z_PARAM_ZVAL` or `Z_PARAM_ZVAL_OR_NULL`
 /// and manually handle the supported cases. If a function would use one of the
@@ -359,7 +366,7 @@ macro_rules! __impl__ZEND_PARSE_ARGS {
             $spec.as_ptr().cast::<std::ffi::c_char>(),
             $( $processed_var ),+
         );
-        if result == rsphp_sys::ZEND_RESULT_CODE::FAILURE {
+        if result == rsphp_compat::ZEND_RESULT_FAILURE {
             rsphp_macros_c::RETURN_THROWS!();
         }
     };
