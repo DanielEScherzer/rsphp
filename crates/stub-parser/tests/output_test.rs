@@ -75,6 +75,14 @@ fn verify_generated_output() {
 }
 
 #[test]
+fn verify_generated_86_output() {
+    let data_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("php86-cases");
+    verify_directory(&data_dir, VerificationMode::Never).expect("Should succeed");
+}
+
+#[test]
 fn method_verification() {
     let data_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")

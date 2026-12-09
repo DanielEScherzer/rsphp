@@ -57,3 +57,13 @@ fn compile_verification() {
         .join("verification-cases");
     verify_directory(&data_dir).expect("Should succeed");
 }
+
+#[test]
+fn compile_86_cases() {
+    if rsphp_sys::PHP_MAJOR_VERSION == 8 && rsphp_sys::PHP_MINOR_VERSION == 6 {
+        let data_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("php86-cases");
+        verify_directory(&data_dir).expect("Should succeed");
+    }
+}

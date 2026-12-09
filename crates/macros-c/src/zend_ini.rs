@@ -233,13 +233,25 @@ macro_rules! ZEND_INI_ENTRY {
 
 /// Set up an INI entry definition for a boolean option.
 #[doc = c_version!(
-    NTS => [
-        "#define STD_ZEND_INI_BOOLEAN(name, default_value, modifiable, on_modify, property_name, struct_type, struct_ptr)",
-        "ZEND_INI_ENTRY3_EX(name, default_value, modifiable, on_modify, (void *) XtOffsetOf(struct_type, property_name), (void *) &struct_ptr, NULL, zend_ini_boolean_displayer_cb)",
+    85 => [
+        NTS => [
+            "#define STD_ZEND_INI_BOOLEAN(name, default_value, modifiable, on_modify, property_name, struct_type, struct_ptr)",
+            "ZEND_INI_ENTRY3_EX(name, default_value, modifiable, on_modify, (void *) XtOffsetOf(struct_type, property_name), (void *) &struct_ptr, NULL, zend_ini_boolean_displayer_cb)",
+        ],
+        ZTS => [
+            "#define STD_ZEND_INI_BOOLEAN(name, default_value, modifiable, on_modify, property_name, struct_type, struct_ptr)",
+            "ZEND_INI_ENTRY3_EX(name, default_value, modifiable, on_modify, (void *) XtOffsetOf(struct_type, property_name), (void *) &struct_ptr##_id, NULL, zend_ini_boolean_displayer_cb)",
+        ],
     ],
-    ZTS => [
-        "#define STD_ZEND_INI_BOOLEAN(name, default_value, modifiable, on_modify, property_name, struct_type, struct_ptr)",
-        "ZEND_INI_ENTRY3_EX(name, default_value, modifiable, on_modify, (void *) XtOffsetOf(struct_type, property_name), (void *) &struct_ptr##_id, NULL, zend_ini_boolean_displayer_cb)",
+    86 => [
+        NTS => [
+            "#define STD_ZEND_INI_BOOLEAN(name, default_value, modifiable, on_modify, property_name, struct_type, struct_ptr)",
+	        "ZEND_INI_ENTRY3_EX(name, default_value, modifiable, on_modify, (void *) offsetof(struct_type, property_name), (void *) &struct_ptr, NULL, zend_ini_boolean_displayer_cb)",
+        ],
+        ZTS => [
+            "#define STD_ZEND_INI_BOOLEAN(name, default_value, modifiable, on_modify, property_name, struct_type, struct_ptr)",
+            "ZEND_INI_ENTRY3_EX(name, default_value, modifiable, on_modify, (void *) offsetof(struct_type, property_name), (void *) &struct_ptr##_id, NULL, zend_ini_boolean_displayer_cb)",
+        ],
     ],
 )]
 #[macro_export]
@@ -263,120 +275,5 @@ macro_rules! STD_ZEND_INI_BOOLEAN {
             std::ptr::null_mut(),
             Some(rsphp_sys::zend_ini_boolean_displayer_cb),
         )
-    };
-}
-
-/// Get the current version of an INI value, as a [`rsphp_sys::zend_long`].
-#[doc = c_version!("#define INI_INT(name) zend_ini_long((name), strlen(name), 0)")]
-#[macro_export]
-macro_rules! INI_INT {
-    ($name:literal) => {
-        // SAFETY: name does not need to be valid for the zend_ini_long call,
-        // length provided is correct
-        unsafe {
-            rsphp_sys::zend_ini_long(
-                $crate::c_str!($name).as_ptr(),
-                $crate::c_str!($name).count_bytes(),
-                0,
-            )
-        }
-    };
-}
-/// Get the current version of an INI value, as an f64.
-#[doc = c_version!("#define INI_FLT(name) zend_ini_double((name), strlen(name), 0)")]
-#[macro_export]
-macro_rules! INI_FLT {
-    ($name:literal) => {
-        // SAFETY: name does not need to be valid for the zend_ini_double call,
-        // length provided is correct
-        unsafe {
-            rsphp_sys::zend_ini_double(
-                $crate::c_str!($name).as_ptr(),
-                $crate::c_str!($name).count_bytes(),
-                0,
-            )
-        }
-    };
-}
-/// Get the current version of an INI value, as a character pointer.
-#[doc = c_version!("#define INI_STR(name) zend_ini_string_ex((name), strlen(name), 0, NULL)")]
-#[macro_export]
-macro_rules! INI_STR {
-    ($name:literal) => {
-        // SAFETY: name does not need to be valid for the zend_ini_string_ex call,
-        // length provided is correct
-        unsafe {
-            rsphp_sys::zend_ini_string_ex(
-                $crate::c_str!($name).as_ptr(),
-                $crate::c_str!($name).count_bytes(),
-                0,
-                std::ptr::null_mut(),
-            )
-        }
-    };
-}
-/// Get the current version of an INI value, as a boolean.
-#[doc = c_version!("#define INI_BOOL(name) ((bool) INI_INT(name))")]
-#[macro_export]
-macro_rules! INI_BOOL {
-    ($name:literal) => {
-        $crate::INI_INT!($name) != 0
-    };
-}
-
-/// Get the original version of an INI value, as a [`rsphp_sys::zend_long`].
-#[doc = c_version!("#define INI_ORIG_INT(name)    zend_ini_long((name), strlen(name), 1)")]
-#[macro_export]
-macro_rules! INI_ORIG_INT {
-    ($name:literal) => {
-        // SAFETY: name does not need to be valid for the zend_ini_long call,
-        // length provided is correct
-        unsafe {
-            rsphp_sys::zend_ini_long(
-                $crate::c_str!($name).as_ptr(),
-                $crate::c_str!($name).count_bytes(),
-                1,
-            )
-        }
-    };
-}
-/// Get the original version of an INI value, as an f64.
-#[doc = c_version!("#define INI_ORIG_FLT(name)    zend_ini_double((name), strlen(name), 1)")]
-#[macro_export]
-macro_rules! INI_ORIG_FLT {
-    ($name:literal) => {
-        // SAFETY: name does not need to be valid for the zend_ini_double call,
-        // length provided is correct
-        unsafe {
-            rsphp_sys::zend_ini_double(
-                $crate::c_str!($name).as_ptr(),
-                $crate::c_str!($name).count_bytes(),
-                1,
-            )
-        }
-    };
-}
-/// Get the original version of an INI value, as a character pointer.
-#[doc = c_version!("#define INI_ORIG_STR(name)    zend_ini_string((name), strlen(name), 1)")]
-#[macro_export]
-macro_rules! INI_ORIG_STR {
-    ($name:literal) => {
-        // SAFETY: name does not need to be valid for the zend_ini_string call,
-        // length provided is correct
-        unsafe {
-            rsphp_sys::zend_ini_string(
-                $crate::c_str!($name).as_ptr(),
-                $crate::c_str!($name).count_bytes(),
-                1,
-            )
-        }
-    };
-}
-/// Get the original version of an INI value, as a boolean.
-#[doc = c_version!("#define INI_ORIG_BOOL(name) ((bool) INI_ORIG_INT(name))")]
-#[macro_export]
-macro_rules! INI_ORIG_BOOL {
-    ($name:literal) => {
-        $crate::INI_ORIG_INT!($name) != 0
     };
 }

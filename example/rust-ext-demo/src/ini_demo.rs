@@ -1,11 +1,11 @@
 use rsphp_macros_c::{
-    INI_BOOL, INI_FLT, INI_INT, INI_STR, ZEND_FE_END, ZEND_INI_END, ZEND_INI_ENTRY, ZVAL_BOOL,
-    ZVAL_DOUBLE, ZVAL_LONG, ZVAL_STR_COPY, ZVAL_STRING,
+    ZEND_FE_END, ZEND_INI_END, ZEND_INI_ENTRY, ZVAL_BOOL, ZVAL_DOUBLE, ZVAL_LONG, ZVAL_STR_COPY,
+    ZVAL_STRING,
 };
 use rsphp_macros_rs::{ZEND_ME, ZEND_PARSE_PARAMETERS_NONE};
 use rsphp_sys::{
     ZEND_ACC_PUBLIC, ZEND_ACC_STATIC, zend_class_entry, zend_execute_data, zend_function_entry,
-    zend_ini_entry_def, zend_ini_str, zval,
+    zend_ini_double, zend_ini_entry_def, zend_ini_long, zend_ini_str, zend_ini_string_ex, zval,
 };
 
 pub(crate) static mut ini_demo_ptr: *mut zend_class_entry = std::ptr::null_mut();
@@ -13,21 +13,52 @@ pub(crate) static mut ini_demo_ptr: *mut zend_class_entry = std::ptr::null_mut()
 extern "C" fn ini_demo_get_int(execute_data: *mut zend_execute_data, return_value: *mut zval) {
     // SAFETY: execute_data is valid and has $this, this is a class method
     unsafe { ZEND_PARSE_PARAMETERS_NONE!(execute_data) };
-    let result = INI_INT!("rustdemo.ini_setting");
+    // SAFETY: length provided is correct
+    let result = unsafe {
+        zend_ini_long(
+            c"rustdemo.ini_setting".as_ptr(),
+            c"rustdemo.ini_setting".count_bytes(),
+            cfg_select! {
+                php_is_86 => false,
+                _ => 0,
+            },
+        )
+    };
     unsafe { ZVAL_LONG!(return_value, result) };
 }
 
 extern "C" fn ini_demo_get_float(execute_data: *mut zend_execute_data, return_value: *mut zval) {
     // SAFETY: execute_data is valid and has $this, this is a class method
     unsafe { ZEND_PARSE_PARAMETERS_NONE!(execute_data) };
-    let result = INI_FLT!("rustdemo.ini_setting");
+    // SAFETY: length provided is correct
+    let result = unsafe {
+        zend_ini_double(
+            c"rustdemo.ini_setting".as_ptr(),
+            c"rustdemo.ini_setting".count_bytes(),
+            cfg_select! {
+                php_is_86 => false,
+                _ => 0,
+            },
+        )
+    };
     unsafe { ZVAL_DOUBLE!(return_value, result) };
 }
 
 extern "C" fn ini_demo_get_string(execute_data: *mut zend_execute_data, return_value: *mut zval) {
     // SAFETY: execute_data is valid and has $this, this is a class method
     unsafe { ZEND_PARSE_PARAMETERS_NONE!(execute_data) };
-    let result = INI_STR!("rustdemo.ini_setting");
+    // SAFETY: length provided is correct
+    let result = unsafe {
+        zend_ini_string_ex(
+            c"rustdemo.ini_setting".as_ptr(),
+            c"rustdemo.ini_setting".count_bytes(),
+            cfg_select! {
+                php_is_86 => false,
+                _ => 0,
+            },
+            std::ptr::null_mut(),
+        )
+    };
     unsafe { ZVAL_STRING!(return_value, result) };
 }
 
@@ -51,7 +82,17 @@ extern "C" fn ini_demo_get_string_untruncated(
 extern "C" fn ini_demo_get_bool(execute_data: *mut zend_execute_data, return_value: *mut zval) {
     // SAFETY: execute_data is valid and has $this, this is a class method
     unsafe { ZEND_PARSE_PARAMETERS_NONE!(execute_data) };
-    let result = INI_BOOL!("rustdemo.ini_setting");
+    // SAFETY: length provided is correct
+    let result = unsafe {
+        zend_ini_long(
+            c"rustdemo.ini_setting".as_ptr(),
+            c"rustdemo.ini_setting".count_bytes(),
+            cfg_select! {
+                php_is_86 => false,
+                _ => 0,
+            },
+        )
+    } != 0;
     unsafe {
         ZVAL_BOOL!(return_value, result);
     };
